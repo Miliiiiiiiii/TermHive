@@ -156,8 +156,12 @@ export class LogBeautifier {
     }
 
     if (!this.state.wrap && plain.length > this.width) {
-      // fold the message column only; keep the colored prefix as-is
-      return head + this.foldText(message);
+      // fold the message column only; keep the colored prefix as-is. The
+      // fold budget must subtract the prefix (timestamp + level + thread +
+      // class ≈ 80+ columns on ccs-style logs) or the rebuilt row still
+      // overflows the terminal and wraps anyway
+      const prefix = ts.length + 1 + Math.max(5, level.length) + meta.length;
+      return head + this.foldText(message, this.width - prefix);
     }
 
     let styled = this.highlighter.styleText(message);
@@ -170,17 +174,28 @@ export class LogBeautifier {
 
   /** fold an over-wide plain line: head + dim ellipsis + tail + size badge */
   private folded(plain: string): string {
-    return this.foldText(plain);
+    return this.foldText(plain, this.width);
   }
 
-  private foldText(text: string): string {
-    const tail = text.slice(-42);
-    const omitted = text.length - 42;
-    const badge =
+  /** avail = columns the text itself may occupy (whole row, or the message
+   *  column after a structured prefix has taken its share). Head, tail and
+   *  badge all shrink to fit so the rebuilt row lands on ONE terminal line. */
+  private foldText(text: string, avail: number): string {
+    const budget = Math.max(40, avail);
+    const badgeFor = (omitted: number): string =>
       omitted >= 1024 ? ` ${t("logFoldPrefix")}+${(omitted / 1024).toFixed(1)}KB` : ` ${t("logFoldPrefix")}+${omitted}`;
-    // badge/tail may contain CJK (2 columns per char) — keep a safety margin
-    // so the rebuilt row still lands on one terminal line
-    const headLen = Math.max(24, this.width - 42 - badge.length - 10);
+    let tailLen = Math.min(42, Math.max(12, budget - 40));
+    let badge = badgeFor(text.length - tailLen);
+    // 3 cols for " ⋯ " + ~10 cols of CJK/safety margin
+    let headLen = budget - tailLen - badge.length - 13;
+    if (headLen < 16) {
+      // narrow remainder (a long structured prefix ate most of the row):
+      // trade tail length down before giving up single-row-ness
+      tailLen = Math.max(12, budget - 16 - badge.length - 13);
+      badge = badgeFor(text.length - tailLen);
+      headLen = Math.max(8, budget - tailLen - badge.length - 13);
+    }
+    const tail = text.slice(-tailLen);
     const head = text.slice(0, headLen);
     return `${head}${DIM} ⋯ ${RESET}${tail}${dim(badge)}`;
   }
