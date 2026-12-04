@@ -9,8 +9,9 @@ import { notify, confirmBox, promptBox } from "./notify";
 import { showContextMenu, closeContextMenu, type MenuItem } from "./menu";
 import { createTerminal, type TerminalHandle } from "./term";
 import { Highlighter } from "./highlight";
+import { LogBeautifier } from "./logstyle";
 import { createCodeEditor } from "./cmeditor";
-import { loadStyleSettings, onStyleSettingsChanged } from "./styleSettings";
+import { loadStyleSettings, saveStyleSettings, onStyleSettingsChanged, type StyleSettings } from "./styleSettings";
 import {
   api,
   notify as rpcNotify,
@@ -1208,14 +1209,22 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
         <div class="editor-head">
           <span class="editor-title"></span>
           <span class="editor-status"></span>
-          <input class="log-filter" data-act="filter" placeholder="${t("logFilterPlaceholder")}" spellcheck="false">
+          <span class="log-filter-wrap">
+            ${icon("search", 12)}
+            <input class="log-filter" data-act="filter" placeholder="${t("logFilterPlaceholder")}" spellcheck="false">
+          </span>
           <button class="btn ghost small" data-act="mode" title="${t("logFilterModeTitle")}">${t("logFilterDim")}</button>
-          <button class="btn ghost small" data-act="color">${t("logColorLabel")}</button>
+          <button class="btn ghost small" data-act="color" title="${t("logColorLabel")}">${t("logColorLabel")}</button>
+          <button class="btn ghost small" data-act="structure" title="${t("logStructureTitle")}">${t("logStructureLabel")}</button>
+          <button class="btn ghost small" data-act="wrap" title="${t("logWrapTitle")}">${t("logWrapLabel")}</button>
+          <button class="btn ghost small" data-act="json" title="${t("logJsonTitle")}">${t("logJsonLabel")}</button>
+          <button class="btn ghost small" data-act="stack" title="${t("logStackTitle")}">${t("logStackLabel")}</button>
           <span class="spacer"></span>
-          <button class="btn small log-jump" data-act="jump" hidden>↓ 0</button>
           <button class="btn ghost small" data-act="close">${t("editorClose")}</button>
         </div>
-        <div class="log-body"></div>
+        <div class="log-body">
+          <button class="btn small log-jump" data-act="jump" hidden>↓ 0</button>
+        </div>
       </div>
     `;
     const title = overlay.querySelector<HTMLElement>(".editor-title")!;
@@ -1225,6 +1234,10 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
     const filterInput = overlay.querySelector<HTMLInputElement>('[data-act="filter"]')!;
     const modeButton = overlay.querySelector<HTMLButtonElement>('[data-act="mode"]')!;
     const colorButton = overlay.querySelector<HTMLButtonElement>('[data-act="color"]')!;
+    const structureButton = overlay.querySelector<HTMLButtonElement>('[data-act="structure"]')!;
+    const wrapButton = overlay.querySelector<HTMLButtonElement>('[data-act="wrap"]')!;
+    const jsonButton = overlay.querySelector<HTMLButtonElement>('[data-act="json"]')!;
+    const stackButton = overlay.querySelector<HTMLButtonElement>('[data-act="stack"]')!;
     title.textContent = path;
 
     const highlighter = new Highlighter({ enabled: true });
@@ -1236,6 +1249,45 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
       onKeyDown: (event) => onLogKeyDown(event),
     });
     const filter = new LogLineFilter();
+    // shape-aware beautify stage ahead of the needle filter: structure tint,
+    // line wrap/fold, JSON pretty-print, stack-frame dimming. Transforms are
+    // display-only and stream-forward (already-written rows are never
+    // revisited) — the same contract as the filter below it
+    const beautifier = new LogBeautifier(highlighter, {
+      structure: true,
+      wrap: false,
+      json: true,
+      stack: true,
+    });
+    const syncBeautifyWidth = (): void => {
+      beautifier.width = Math.max(80, term.cols());
+    };
+    // the four beautify toggles are plugin-wide settings (saved through the
+    // shared blob), unlike 着色 which keeps its view-local override below
+    let currentSettings: StyleSettings | null = null;
+    const applyBeautifySettings = (settings: StyleSettings): void => {
+      beautifier.state.structure = settings.logStructure;
+      beautifier.state.wrap = settings.logWrap;
+      beautifier.state.json = settings.logJson;
+      beautifier.state.stack = settings.logStack;
+      structureButton.classList.toggle("active", settings.logStructure);
+      wrapButton.classList.toggle("active", settings.logWrap);
+      jsonButton.classList.toggle("active", settings.logJson);
+      stackButton.classList.toggle("active", settings.logStack);
+    };
+    for (const [button, key] of [
+      [structureButton, "logStructure"],
+      [wrapButton, "logWrap"],
+      [jsonButton, "logJson"],
+      [stackButton, "logStack"],
+    ] as const) {
+      button.addEventListener("click", () => {
+        if (!currentSettings) return;
+        currentSettings[key] = !(currentSettings[key] as boolean);
+        applyBeautifySettings(currentSettings);
+        saveStyleSettings(currentSettings);
+      });
+    }
     // local color toggle on top of the plugin-wide setting: null = follow
     // the settings broadcast; once toggled here it stays local to this view
     let localColor: boolean | null = null;
@@ -1279,21 +1331,25 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
 
     // live styling: apply current settings now and follow changes while open
     void loadStyleSettings().then((settings) => {
+      currentSettings = settings;
       colorOn = localColor ?? settings.highlight;
       highlighter.setEnabled(colorOn);
       highlighter.setRules(settings.rules);
       term.setScheme(settings.scheme);
       copyLineNumbers = settings.copyLineNumbers;
       copyStripTimestamp = settings.copyStripTimestamp;
+      applyBeautifySettings(settings);
       syncColorButton();
     });
     detachSettings = onStyleSettingsChanged((settings) => {
+      currentSettings = settings;
       colorOn = localColor ?? settings.highlight;
       highlighter.setEnabled(colorOn);
       highlighter.setRules(settings.rules);
       term.setScheme(settings.scheme);
       copyLineNumbers = settings.copyLineNumbers;
       copyStripTimestamp = settings.copyStripTimestamp;
+      applyBeautifySettings(settings);
       syncColorButton();
     });
 
@@ -1614,7 +1670,11 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
 
     document.querySelector("#app")!.append(overlay);
     term.fit();
-    const fitObserver = new ResizeObserver(() => term.fit());
+    syncBeautifyWidth();
+    const fitObserver = new ResizeObserver(() => {
+      term.fit();
+      syncBeautifyWidth();
+    });
     fitObserver.observe(body);
 
     status.textContent = t("connecting");
@@ -1626,17 +1686,23 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
         // subscribe BEFORE ready: the follower emits nothing until tail/ready,
         // so no byte can be dropped by the demux
         detachChannel = onBinaryChannel(`tail/${taskId}`, (data) => {
-          const styled = filter.process(highlighter.process(data));
-          term.write(styled);
-          if (follow === "following") {
-            term.terminal.scrollToBottom();
-          } else {
+          const styled = filter.process(beautifier.process(data));
+          if (follow !== "following") {
             for (const byte of styled) pendingLines += byte === 0x0a ? 1 : 0;
-            refreshPill();
           }
+          // pin the view from inside the write callback — the rows only
+          // exist after xterm parses the chunk; scrolling sooner leaves the
+          // view a frame short of the bottom and desyncs the follow state
+          term.terminal.write(styled, () => {
+            if (closed) return;
+            if (follow === "following") term.terminal.scrollToBottom();
+            else refreshPill();
+          });
         });
         rpcNotify("tail/ready", { taskId });
-        status.textContent = t("followLive");
+        // the follow pill carries the live state; the status slot is reserved
+        // for connecting / follow-ended notices
+        status.textContent = "";
       } catch (error: any) {
         notify(`${t("followLog")}: ${error.message}`);
         close();

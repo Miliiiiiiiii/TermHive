@@ -220,9 +220,11 @@ export function createTerminal(
     scrollback: style.scrollback,
     theme: themeFor(schemeId),
     // log mode: break double-click words on log separators too (timestamps,
-    // key=value, syslog pipes) and select the word under a right-click
+    // key=value, syslog pipes) and select the word under a right-click; a
+    // touch of line height makes long log sessions easier to scan (the
+    // interactive shells keep the tighter default)
     ...(options.logMode
-      ? { wordSeparator: ' ()[]{}\',"|:=', rightClickSelectsWord: true as const }
+      ? { wordSeparator: ' ()[]{}\',"|:=', rightClickSelectsWord: true as const, lineHeight: 1.15 }
       : {}),
   });
   const fitAddon = new FitAddon();

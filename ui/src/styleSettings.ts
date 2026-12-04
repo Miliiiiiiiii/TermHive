@@ -47,6 +47,12 @@ export interface StyleSettings {
   copyLineNumbers: boolean;
   /** log-viewer copy shaping: strip a leading timestamp column from copied lines */
   copyStripTimestamp: boolean;
+  /** log-viewer beautify toggles (structure tint / line wrap / JSON pretty / dim stack frames) */
+  logStructure: boolean;
+  /** 日志自动换行: true = over-wide lines wrap across rows; false = fold to one row */
+  logWrap: boolean;
+  logJson: boolean;
+  logStack: boolean;
   /** saved file-panel paths per connectionId */
   favorites: Record<string, string[]>;
 }
@@ -71,6 +77,10 @@ export function defaultStyleSettings(): StyleSettings {
     ctrlVPaste: true,
     copyLineNumbers: false,
     copyStripTimestamp: false,
+    logStructure: true,
+    logWrap: false,
+    logJson: true,
+    logStack: true,
     favorites: {},
   };
 }
@@ -94,6 +104,10 @@ type StoredSettings = {
   ctrlVPaste?: boolean;
   copyLineNumbers?: boolean;
   copyStripTimestamp?: boolean;
+  logStructure?: boolean;
+  logWrap?: boolean;
+  logJson?: boolean;
+  logStack?: boolean;
   favorites?: Record<string, string[]>;
 };
 
@@ -148,6 +162,10 @@ function applyStored(settings: StyleSettings, stored: StoredSettings): void {
   if (typeof stored.ctrlVPaste === "boolean") settings.ctrlVPaste = stored.ctrlVPaste;
   if (typeof stored.copyLineNumbers === "boolean") settings.copyLineNumbers = stored.copyLineNumbers;
   if (typeof stored.copyStripTimestamp === "boolean") settings.copyStripTimestamp = stored.copyStripTimestamp;
+  if (typeof stored.logStructure === "boolean") settings.logStructure = stored.logStructure;
+  if (typeof stored.logWrap === "boolean") settings.logWrap = stored.logWrap;
+  if (typeof stored.logJson === "boolean") settings.logJson = stored.logJson;
+  if (typeof stored.logStack === "boolean") settings.logStack = stored.logStack;
   if (stored.favorites && typeof stored.favorites === "object" && !Array.isArray(stored.favorites)) {
     const favorites: Record<string, string[]> = {};
     for (const [key, value] of Object.entries(stored.favorites)) {
@@ -197,6 +215,10 @@ export function saveStyleSettings(settings: StyleSettings): void {
           ctrlVPaste: settings.ctrlVPaste,
           copyLineNumbers: settings.copyLineNumbers,
           copyStripTimestamp: settings.copyStripTimestamp,
+          logStructure: settings.logStructure,
+          logWrap: settings.logWrap,
+          logJson: settings.logJson,
+          logStack: settings.logStack,
           favorites: settings.favorites,
         },
       },
@@ -575,6 +597,10 @@ export function renderStylePop(
     settingCard(t("copyLineNumbersLabel"), t("copyLineNumbersDesc"), lineNumbers);
     const stripTs = makeSwitch(state.copyStripTimestamp, (value) => commit((draft) => (draft.copyStripTimestamp = value)), true);
     settingCard(t("copyStripTimestampLabel"), t("copyStripTimestampDesc"), stripTs);
+    // line wrap: the inverse of folding over-wide rows to one line; the
+    // log viewer's 换行 chip writes this same key
+    const wrap = makeSwitch(state.logWrap, (value) => commit((draft) => (draft.logWrap = value)), true);
+    settingCard(t("logWrapSettingLabel"), t("logWrapSettingDesc"), wrap);
   }
 
   // terminal font: custom family ("" = follow the host) + size in px

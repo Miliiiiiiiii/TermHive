@@ -1056,6 +1056,14 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus, selec
 
 /* ---- log follow viewer (tail -f overlay) ---- */
 .log-card { width: min(1020px, 94vw); height: min(720px, 88vh); }
+/* denser header: path + status + filter + six toggle chips on one row */
+.log-card .editor-head { gap: 6px; }
+.log-card .editor-title { max-width: 28%; }
+.log-card .editor-head .btn.ghost.small { padding: 0 8px; }
+/* toggle chips change state programmatically (settings sync) — a color
+   transition can freeze mid-flight in occluded webviews and the frozen
+   transition value outranks !important, leaving active chips looking off */
+.log-card .editor-head .btn { transition: none; }
 .log-body {
   position: relative;
   flex: 1;
@@ -1064,23 +1072,38 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus, selec
 }
 .log-body .xterm { padding: 8px 4px; height: 100%; }
 /* live filter input + quick toggles in the viewer header */
-.log-filter {
-  height: 24px;
-  width: 200px;
-  padding: 0 8px;
-  font-size: 12px;
+.log-filter-wrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px 0 8px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
   background: var(--bg-input, transparent);
+  color: var(--text-dim);
+}
+.log-filter-wrap:focus-within { border-color: var(--accent); }
+.log-filter-wrap .log-filter {
+  height: 24px;
+  width: 148px;
+  padding: 0;
+  font-size: 12px;
+  border: none;
+  outline: none;
+  background: transparent;
   color: var(--text);
 }
-.log-card .editor-head .btn.active { color: var(--accent); border-color: var(--accent); }
+/* !important counters .btn.ghost's own !important color/border resets —
+   without it the active chip looks identical to the inactive ones */
+.log-card .editor-head .btn.active { color: var(--accent) !important; border-color: var(--accent) !important; }
 /* follow-state pill: always visible — "● following" or "⏸ paused ↓N"; click
-   resumes. Doubles as the new-output counter while paused. */
+   resumes. Doubles as the new-output counter while paused. Anchored inside
+   .log-body (position: relative), NOT the full-screen overlay. */
 .log-jump {
   position: absolute;
-  right: 18px;
-  bottom: 16px;
+  right: 14px;
+  bottom: 12px;
   z-index: 5;
   border-radius: 999px;
   font-size: 12px;

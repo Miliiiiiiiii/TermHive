@@ -107,6 +107,8 @@ function stripAnsi(text: string): string {
   return text.replace(ANSI_CHUNK, "");
 }
 
+export { stripAnsi };
+
 interface CompiledRule {
   regex: RegExp;
   rule: HighlightRule;
@@ -128,6 +130,27 @@ export class Highlighter {
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
+  }
+
+  // styleCompleteLine: rule-color one COMPLETE plain-or-ANSI line the way the
+  // streaming process() loop does — strip for matching, re-emit the colored
+  // plain text when a rule hit, keep the original bytes (and any leading OSC)
+  // when none did. Shared with the log viewer's beautifier stage, which owns
+  // its own line splitting.
+  styleCompleteLine(line: string): string {
+    if (!this.enabled || this.rules.length === 0 || line.length > 4000) return line;
+    const plain = stripAnsi(line);
+    const styled = this.applyToLine(plain);
+    if (styled === plain) return line;
+    return (LEADING_OSC.exec(line)?.[0] ?? "") + styled;
+  }
+
+  // styleText: apply the rules to an arbitrary plain snippet (the log
+  // beautifier feeds it the message column of a structured log line).
+  // Respects the enabled flag, so the 着色 toggle silences both entry points.
+  styleText(text: string): string {
+    if (!this.enabled || this.rules.length === 0 || text.length > 4000) return text;
+    return this.applyToLine(text);
   }
 
   setRules(rules: HighlightRule[]): void {
@@ -190,18 +213,10 @@ export class Highlighter {
     }
     let out = "";
     for (const line of text.slice(0, lastNewline).split("\n")) {
-      // very long lines skip styling: user-supplied regexes can backtrack
-      // catastrophically and one huge line must never freeze the UI thread
-      if (line.length <= 4000) {
-        const plain = stripAnsi(line);
-        const styled = this.applyToLine(plain);
-        // a rule matched when the styled text differs: emit the colored plain
-        // text (with any leading OSC kept — the follow feature listens to
-        // them); otherwise keep the original bytes with their own escapes
-        out += (styled !== plain ? (LEADING_OSC.exec(line)?.[0] ?? "") + styled : line) + "\n";
-      } else {
-        out += line + "\n";
-      }
+      // very long lines skip styling inside styleCompleteLine: user-supplied
+      // regexes can backtrack catastrophically and one huge line must never
+      // freeze the UI thread
+      out += this.styleCompleteLine(line) + "\n";
     }
     out += text.slice(lastNewline + 1);
     return this.encoder.encode(out);
