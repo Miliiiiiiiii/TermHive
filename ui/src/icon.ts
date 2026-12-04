@@ -35,6 +35,7 @@ const paths: Record<string, string> = {
   eye: `<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>`,
   star: `<path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.1L12 17l-5.6 3 1.2-6.1L3 9.6l6.3-.8Z"/>`,
   dropper: `<path d="m11 7 6 6"/><path d="m13.5 4.5 6 6"/><path d="M13 8 4 17l-1 4 4-1 9-9"/>`,
+  more: `<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>`,
 };
 
 export function icon(name: keyof typeof paths | string, size = 16): string {

@@ -341,6 +341,56 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus, selec
 .term-wrap { flex: 1; min-height: 0; padding: 4px 8px 6px; position: relative; }
 .term-wrap .xterm { height: 100%; }
 .panes { height: 100%; min-height: 0; }
+/* toolbar extras: 文件面板 gets a label, low-frequency actions hide behind ⋯ */
+.bar { position: relative; }
+.bar-files { gap: 5px; }
+.bar-sep { width: 1px; height: 18px; background: var(--border-soft); margin: 0 2px; flex: none; }
+/* broadcast armed: 2px accent strip across the toolbar — impossible to miss */
+.bar.broadcast-on::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: var(--accent);
+}
+/* terminal follow pill (same interaction as the log viewer's) */
+.term-holder .term-jump {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  z-index: 5;
+  border-radius: 999px;
+  font-size: 12px;
+  padding: 3px 11px;
+  cursor: pointer;
+}
+/* bottom status bar: focused pane identity + live cwd, broadcast marker */
+.status-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 26px;
+  padding: 0 12px;
+  background: var(--bg-panel);
+  border-top: 1px solid var(--border-soft);
+  font-size: 12px;
+  color: var(--text-dim);
+  flex: none;
+}
+.status-bar .spacer { flex: 1; }
+.status-bar .sb-cwd {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  cursor: pointer;
+}
+.status-bar .sb-cwd:hover { color: var(--text); }
+.status-bar .sb-state { white-space: nowrap; }
+.status-bar .sb-state.on { color: var(--accent); font-weight: 600; }
 .panes.cols-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .panes.cols-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .panes.cols-4 { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 8px; }

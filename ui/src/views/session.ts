@@ -7,6 +7,7 @@ import { bridge, hasFloating } from "../host";
 import { icon } from "../icon";
 import { t } from "../i18n";
 import { notify, confirmBox } from "../notify";
+import { showContextMenu, type MenuItem } from "../menu";
 import { createTerminal, type TerminalHandle } from "../term";
 import { createFilePanel, type FilePanel } from "../filepanel";
 import { Highlighter } from "../highlight";
@@ -99,14 +100,18 @@ export async function mountSession(context: SessionContext): Promise<() => void>
       <div class="shell-tabs" id="shell-tabs"></div>
       <button class="icon-btn" id="btn-new" title="${t("newTabSame")}">${icon("plus", 15)}</button>
       <span class="spacer"></span>
-      <button class="icon-btn" id="btn-settings" title="${t("openSettings")}">${icon("settings", 15)}</button>
-      <button class="icon-btn" id="btn-snips" title="${t("snippetsTitle")}">${icon("zap", 15)}</button>
+      <button class="btn ghost small bar-files" id="btn-files" title="${t("toggleFiles")}">${icon("files", 14)}${t("toggleFiles")}</button>
+      <span class="bar-sep"></span>
       <button class="icon-btn" id="btn-broadcast" title="${t("broadcastTitle")}">${icon("signal", 15)}</button>
       <button class="icon-btn" id="btn-monitor" title="${t("monitorTitle")}">${icon("activity", 15)}</button>
-      <button class="icon-btn" id="btn-server" title="${t("addServer")}">${icon("server", 15)}</button>
-      <button class="icon-btn" id="btn-split" hidden>${icon("columns", 16)}</button>
-      <button class="icon-btn" id="btn-files" title="${t("toggleFiles")}">${icon("files", 16)}</button>
-      <button class="icon-btn" id="btn-pop" hidden title="${t("popOut")}">${icon("external", 16)}</button>
+      <button class="icon-btn" id="btn-more" title="${t("moreActions")}">${icon("more", 15)}</button>
+      <div id="bar-extra" hidden>
+        <button class="icon-btn" id="btn-settings" title="${t("openSettings")}">${icon("settings", 15)}</button>
+        <button class="icon-btn" id="btn-snips" title="${t("snippetsTitle")}">${icon("zap", 15)}</button>
+        <button class="icon-btn" id="btn-server" title="${t("addServer")}">${icon("server", 15)}</button>
+        <button class="icon-btn" id="btn-split" hidden>${icon("columns", 16)}</button>
+        <button class="icon-btn" id="btn-pop" hidden title="${t("popOut")}">${icon("external", 16)}</button>
+      </div>
     </header>
     <div class="restore-bar" id="restore-bar" hidden>
       <span class="restore-text" id="restore-text"></span>
@@ -120,6 +125,11 @@ export async function mountSession(context: SessionContext): Promise<() => void>
       <div class="splitter" id="splitter" hidden></div>
       <div class="files-wrap" id="files" hidden></div>
     </div>
+    <footer class="status-bar">
+      <span class="sb-cwd" id="sb-cwd" title="${t("sbCwdTitle")}"></span>
+      <span class="spacer"></span>
+      <span class="sb-state" id="sb-state"></span>
+    </footer>
     <div class="server-pop" id="server-pop" hidden></div>
     <div class="server-pop snips-pop" id="snips-pop" hidden></div>
     <div class="server-pop monitor-pop" id="monitor-pop" hidden></div>
@@ -159,7 +169,13 @@ export async function mountSession(context: SessionContext): Promise<() => void>
   const broadcastButton = root.querySelector<HTMLElement>("#btn-broadcast")!;
   const monitorButton = root.querySelector<HTMLElement>("#btn-monitor")!;
   const monitorPop = root.querySelector<HTMLElement>("#monitor-pop")!;
+  const settingsButton = root.querySelector<HTMLElement>("#btn-settings")!;
   const tabMenu = root.querySelector<HTMLElement>("#tab-menu")!;
+  const moreButton = root.querySelector<HTMLElement>("#btn-more")!;
+  const barExtra = root.querySelector<HTMLElement>("#bar-extra")!;
+  const barEl = root.querySelector<HTMLElement>("header.bar")!;
+  const sbCwd = root.querySelector<HTMLElement>("#sb-cwd")!;
+  const sbState = root.querySelector<HTMLElement>("#sb-state")!;
 
   let connectionId = context.connectionId ?? "";
   let sessionName = context.name ?? "";
@@ -307,8 +323,54 @@ export async function mountSession(context: SessionContext): Promise<() => void>
   broadcastButton.addEventListener("click", () => {
     broadcast = !broadcast;
     broadcastButton.classList.toggle("active", broadcast);
+    // a 2px accent strip across the toolbar while broadcast is armed — hard
+    // to miss, so nobody types into N servers by accident
+    barEl.classList.toggle("broadcast-on", broadcast);
     if (broadcast && panes.length < 2) notify(t("broadcastSolo"), "info");
     else notify(broadcast ? t("broadcastOn") : t("broadcastOff"), "info");
+    refreshStatusBar();
+  });
+
+  // ---- ⋯ overflow menu: the low-frequency toolbar actions live here ----
+  moreButton.addEventListener("click", () => {
+    const entry = (button: HTMLElement, label: string): MenuItem => ({
+      label,
+      action: () => button.click(),
+    });
+    const items: MenuItem[] = [
+      entry(snipsButton, t("snippetsTitle")),
+      entry(serverButton, t("addServer")),
+    ];
+    // split / pop are contextual (multi-pane view / floating window host);
+    // they surface in the menu only while the hidden buttons are enabled
+    if (!splitButton.hidden) items.push(entry(splitButton, t("splitView")));
+    if (!popButton.hidden) items.push(entry(popButton, t("popOut")));
+    items.push({ separator: true }, entry(settingsButton, t("openSettings")));
+    const rect = moreButton.getBoundingClientRect();
+    showContextMenu(items, Math.round(rect.left), Math.round(rect.bottom + 4));
+    moreButton.focus();
+  });
+
+  // ---- bottom status bar: focused pane's identity + live cwd, click to
+  // open the file panel there. The cwd itself already arrives via OSC 7 (the
+  // file panel follow uses the same stream), so this is pure presentation ----
+  function refreshStatusBar(): void {
+    const tab = tabs[activeIndex()];
+    if (!tab) {
+      sbCwd.textContent = "";
+    } else {
+      const who =
+        tab.connectionId && tab.connectionId !== connectionId
+          ? tab.sub || tab.title
+          : sessionName || tab.title;
+      const state = connStateOf(tab);
+      sbCwd.textContent = state ? `${who} · ${state === "reconnecting" ? t("reconnecting") : t("reconnectFailed")}` : `${who} · ${tab.terminalCwd || ""}`;
+    }
+    sbState.textContent = broadcast ? t("broadcastActive") : "";
+    sbState.classList.toggle("on", broadcast);
+  }
+  sbCwd.addEventListener("click", () => {
+    if (filesWrap.hidden) filesButton.click();
   });
 
   // ---- plugin-wide style settings (config lives on the settings page) ----
@@ -566,6 +628,7 @@ export async function mountSession(context: SessionContext): Promise<() => void>
       onCwd: (path) => {
         tab.terminalCwd = path;
         tab.filePanel?.followCwd(path);
+        if (tabs[activeIndex()] === tab) refreshStatusBar();
       },
       style: {
         fontFamily: styleState.fontFamily,
@@ -573,6 +636,52 @@ export async function mountSession(context: SessionContext): Promise<() => void>
         scrollback: styleState.scrollback,
         ctrlVPaste: styleState.ctrlVPaste,
       },
+    });
+    // ---- follow pill: scrolling up pauses the auto-follow xterm keeps at
+    // the bottom; while paused, new output only bumps the counter on a pill
+    // (same interaction as the log viewer). Clicking (or scrolling back to
+    // the bottom) resumes — no torn selections, no missed-output surprise
+    const jump = document.createElement("button");
+    jump.type = "button";
+    jump.className = "btn small term-jump";
+    jump.hidden = true;
+    jump.title = t("jumpBottomTitle");
+    tab.holder.append(jump);
+    let following = true;
+    let pendingRows = 0;
+    const refreshJump = (): void => {
+      if (following) {
+        jump.hidden = true;
+        return;
+      }
+      const count = pendingRows > 9999 ? "9999+" : String(pendingRows);
+      jump.textContent = `↓ ${count}`;
+      jump.hidden = false;
+    };
+    const viewport = tab.termBox.querySelector<HTMLElement>(".xterm-viewport");
+    viewport?.addEventListener("scroll", () => {
+      const bottom =
+        viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 8;
+      if (bottom && !following) {
+        following = true;
+        pendingRows = 0;
+        refreshJump();
+      } else if (!bottom && following) {
+        following = false;
+        pendingRows = 0;
+        refreshJump();
+      }
+    });
+    tab.term.terminal.onLineFeed(() => {
+      if (following) return;
+      pendingRows += 1;
+      refreshJump();
+    });
+    jump.addEventListener("click", () => {
+      following = true;
+      pendingRows = 0;
+      tab.term?.terminal.scrollToBottom();
+      refreshJump();
     });
     tab.term.onData((data) => {
       tab.userTyped = true;
@@ -1029,6 +1138,7 @@ export async function mountSession(context: SessionContext): Promise<() => void>
 
   function renderTabs(): void {
     tabsBox.innerHTML = "";
+    refreshStatusBar();
     const focused = activeIndex();
     const seenGroups = new Set<string>();
     tabs.forEach((tab, index) => {
@@ -1183,6 +1293,7 @@ export async function mountSession(context: SessionContext): Promise<() => void>
     }
     if (!filesWrap.hidden) attachPanel();
     setTitle();
+    refreshStatusBar();
   }
 
   function afterFocusChange(): void {
@@ -1193,6 +1304,7 @@ export async function mountSession(context: SessionContext): Promise<() => void>
     renderPanes();
     if (!filesWrap.hidden) attachPanel();
     setTitle();
+    refreshStatusBar();
   }
 
   function removeTabAt(index: number): void {
