@@ -35,18 +35,6 @@ export interface TerminalOptions {
   // font/scrollback preferences from the plugin settings (defaults apply
   // when absent — the mini window and log viewer ride the same settings)
   style?: TerminalStyle;
-  // Log-viewer mode: the terminal is a read-only log surface with no pty
-  // behind it, so Ctrl+C/Cmd+C and Ctrl+A are free to mean copy and
-  // select-all; double-click word boundaries gain log separators, and the
-  // stock terminal context menu (which offers paste) is skipped in favor
-  // of the viewer's own menu.
-  logMode?: boolean;
-  // Copy feedback for the built-in copy shortcut; defaults to a toast.
-  onCopied?: (chars: number) => void;
-  // First-look key filter (log viewer's Shift+Arrow selection): returning
-  // false swallows the key before xterm's own handling. The one registered
-  // custom key handler is shared, so views hook in through this.
-  onKeyDown?: (event: KeyboardEvent) => boolean | undefined;
 }
 
 export interface TerminalStyle {
@@ -219,16 +207,6 @@ export function createTerminal(
     allowProposedApi: true,
     scrollback: style.scrollback,
     theme: themeFor(schemeId),
-    // log mode: break double-click words on log separators too (timestamps,
-    // key=value, syslog pipes) and select the word under a right-click; a
-    // touch of line height makes long log sessions easier to scan (the
-    // interactive shells keep the tighter default). convertEol because the
-    // viewer writes raw file bytes with no tty in between — a bare LF would
-    // only move the cursor DOWN (each line starting where the previous one
-    // ended, the classic staircase) instead of returning to column 0
-    ...(options.logMode
-      ? { wordSeparator: ' ()[]{}\',"|:=', rightClickSelectsWord: true as const, lineHeight: 1.15, convertEol: true }
-      : {}),
   });
   const fitAddon = new FitAddon();
   terminal.loadAddon(fitAddon);
@@ -274,15 +252,10 @@ export function createTerminal(
         notify(t("copyFailedExportHint"), "error");
         return;
       }
-      if (options.onCopied) options.onCopied(text.length);
-      else notify(`${t("copied")} ${text.length} ${t("charsUnit")}`, "info");
+      notify(`${t("copied")} ${text.length} ${t("charsUnit")}`, "info");
     });
   };
   terminal.attachCustomKeyEventHandler((event) => {
-    if (event.type === "keydown" && options.onKeyDown) {
-      const handled = options.onKeyDown(event);
-      if (handled === false) return false;
-    }
     if (event.type !== "keydown") return true;
     const key = event.key.toLowerCase();
     const mod = event.ctrlKey || event.metaKey;
@@ -301,7 +274,6 @@ export function createTerminal(
     // window (reported behavior, not something a test here can exercise).
     if (
       style.ctrlVPaste &&
-      !options.logMode &&
       event.ctrlKey &&
       !event.shiftKey &&
       !event.altKey &&
@@ -310,22 +282,14 @@ export function createTerminal(
     ) {
       return false;
     }
-    // copy: in log mode (no pty) Ctrl/Cmd+C is free; an interactive shell
-    // keeps plain Ctrl+C for SIGINT and uses Ctrl+Shift+C instead.
-    // Ctrl+Insert is terminal-neutral and enabled everywhere.
+    // copy: an interactive shell keeps plain Ctrl+C for SIGINT and uses
+    // Ctrl+Shift+C instead. Ctrl+Insert is terminal-neutral.
     const copyKey =
-      (options.logMode && mod && !event.shiftKey && key === "c") ||
-      (!options.logMode && event.ctrlKey && event.shiftKey && key === "c") ||
+      (event.ctrlKey && event.shiftKey && key === "c") ||
       (event.ctrlKey && !event.shiftKey && key === "insert");
     if (copyKey && terminal.hasSelection()) {
       event.preventDefault();
       copySelection();
-      return false;
-    }
-    // log mode owns Ctrl/Cmd+A: select the loaded buffer, not the page
-    if (options.logMode && mod && !event.altKey && !event.shiftKey && key === "a") {
-      event.preventDefault();
-      terminal.selectAll();
       return false;
     }
     return true;
@@ -355,7 +319,7 @@ export function createTerminal(
   // stock context menu for interactive terminals (the log viewer installs
   // its own); paste resolves lazily so the menu never blocks on clipboard
   // permissions
-  if (!options.logMode) {
+  {
     container.addEventListener("contextmenu", (event) => {
       if (event.defaultPrevented) return;
       event.preventDefault();

@@ -190,33 +190,6 @@ export function installMockBridge(context: Record<string, unknown>): void {
         case "tail/start":
           return { taskId: "fw-demo" };
         case "tail/ready":
-          // a taste of live follow in preview mode: a burst shaped like the
-          // real-world logs the beautifier targets — ccs-style
-          // `ts LEVEL [thread] -class:` entries with a fat single-line JSON
-          // DEBUG payload, a WARN, and an ERROR with a stack trace
-          setTimeout(() => {
-            const json = `{"accountList":[{"id":1001,"name":"ACCT-1001","balance":12345.67},{"id":1002,"name":"ACCT-1002","balance":842.1},{"id":1003,"name":"ACCT-1003","balance":99011.02},{"id":1004,"name":"ACCT-1004","balance":5230.45},{"id":1005,"name":"ACCT-1005","balance":71.88},{"id":1006,"name":"ACCT-1006","balance":4096},{"id":1007,"name":"ACCT-1007","balance":558.23},{"id":1008,"name":"ACCT-1008","balance":88001.94}],"total":9068,"elapsed":"812ms"}`;
-            const lines = [
-              "[demo] service started, following app.log",
-              `2026-11-02 12:00:00.998 DEBUG [http-nio-9320-exec-3] -c.f.s.AccountController:${json}`,
-              "2026-11-02 12:00:01.001 INFO  [http-nio-9320-exec-3] -c.f.s.AccountController: queryAccounts served in 812ms",
-              "2026-11-02 12:00:02.120 WARN  [pool-2-thread-1] -c.f.d.HealthChecker: redis latency 3.2s exceeds threshold (2s)",
-              "2026-11-02 12:00:03.301 ERROR [http-nio-9320-exec-5] -c.f.s.TradeController: trade submit failed",
-              'java.lang.NullPointerException: Cannot invoke "Trade.getAccount()" because "trade" is null',
-              "    at com.finpss.ccs.trade.TradeService.submit(TradeService.java:184)",
-              "    at com.finpss.ccs.trade.TradeController.submit(TradeController.java:92)",
-              "    at java.base/jdk.internal.reflect.Method.invoke(Method.java:568)",
-              "2026-11-02 12:00:04.305 INFO  [main] -c.f.s.Booter: shutdown hook registered",
-            ];
-            let tick = 0;
-            const timer = window.setInterval(() => {
-              // LF-only on purpose: real Linux log files carry no CR — this
-              // is the exact shape that used to staircase before convertEol
-              push("tail/fw-demo", `${lines[tick]}\n`);
-              tick += 1;
-              if (tick >= lines.length) window.clearInterval(timer);
-            }, 350);
-          }, 250);
           return { ok: true };
         case "tail/stop":
           return { ok: true };
@@ -229,8 +202,8 @@ export function installMockBridge(context: Record<string, unknown>): void {
       throw new Error(`mock request: ${method}`);
     },
     notify: async (method: string, params: any = {}) => {
-      // preview demos ride on the tail/ready and transfer/ready notifications
-      if (method === "tail/ready" || method === "transfer/ready") {
+      // preview demos ride on the transfer/ready notification
+      if (method === "transfer/ready") {
         return mock.invoke(method, params);
       }
       return null;

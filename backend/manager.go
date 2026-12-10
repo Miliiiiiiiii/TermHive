@@ -91,7 +91,6 @@ type Manager struct {
 	conns      map[string]*Conn
 	transfers  map[string]*Transfer
 	tailTasks  map[string]*tailTask
-	followers  map[string]*logFollower
 	reconnects map[string]chan struct{}
 	specs      map[string]ConnSpec
 	settings   map[string]any
@@ -120,7 +119,6 @@ func NewManager(dataDir string) *Manager {
 		conns:       map[string]*Conn{},
 		transfers:   map[string]*Transfer{},
 		tailTasks:   map[string]*tailTask{},
-		followers:   map[string]*logFollower{},
 		reconnects:  map[string]chan struct{}{},
 		specs:       map[string]ConnSpec{},
 		dataDir:     dataDir,

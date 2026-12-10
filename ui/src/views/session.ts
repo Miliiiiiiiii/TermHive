@@ -84,51 +84,11 @@ interface ShellTab {
   // OpenSSH re-emit the whole screen, so no-op resizes must never go out
   sentCols?: number;
   sentRows?: number;
-  // raw-terminal tail detection state: line being assembled from keystrokes
-  // and whether the rich-viewer hint already fired for this tab
-  tailLine?: string;
-  tailHinted?: boolean;
 }
 
 interface TabGroup {
   id: string;
   name: string;
-}
-
-// `tailf`/`tail -f` typed in the raw terminal streams plain output — the
-// colors/folding/filtering only exist in the log viewer. Nudge once per tab
-// toward its entry (file panel context menu). Line assembly is best effort:
-// printable chars accumulate, backspace deletes, any control/escape sequence
-// (history keys, tab completion, paste markers) resets the line — recall via
-// arrow-up never matches, which is acceptable for a one-shot hint.
-function isTailFollowLine(line: string): boolean {
-  // standalone `tailf` command word (word boundaries on both sides keep
-  // `cat tailf.log` / `tailf-ish` args out)
-  if (/(^|[\s;|&])tailf(\s|$)/.test(line)) return true;
-  const args = line.match(/(?:^|[\s;|&])tail\s+(.*)$/)?.[1];
-  if (!args) return false;
-  // a -f/-F/--follow/-fq style flag as its own word: the dash run must start
-  // at a word boundary, so file names like `log-f` never count
-  return /(?:^|\s|=)-{1,2}[A-Za-z]*[fF]\w*/.test(args);
-}
-
-function feedTailScan(tab: ShellTab, data: string): void {
-  for (const ch of data) {
-    if (ch === "\r" || ch === "\n") {
-      const line = (tab.tailLine || "").trim();
-      tab.tailLine = "";
-      if (line && !tab.tailHinted && isTailFollowLine(line)) {
-        tab.tailHinted = true;
-        notify(t("hintTailFollow"), "info");
-      }
-    } else if (ch === "\x7f") {
-      tab.tailLine = (tab.tailLine || "").slice(0, -1);
-    } else if (ch >= " ") {
-      tab.tailLine = ((tab.tailLine || "") + ch).slice(-256);
-    } else {
-      tab.tailLine = "";
-    }
-  }
 }
 
 export async function mountSession(context: SessionContext): Promise<() => void> {
@@ -725,7 +685,6 @@ export async function mountSession(context: SessionContext): Promise<() => void>
     });
     tab.term.onData((data) => {
       tab.userTyped = true;
-      feedTailScan(tab, data);
       // read shellId at send time: rebinds after a redial rename the channel
       sendBinary(`term/${tab.shellId}`, encoder.encode(data));
       // broadcast input: every keystroke of the focused pane is mirrored to

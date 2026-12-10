@@ -44,13 +44,7 @@ export interface StyleSettings {
   /** Ctrl+V pastes the clipboard instead of sending ^V to the shell */
   ctrlVPaste: boolean;
   /** log-viewer copy shaping: prefix each copied line with its 1-based number */
-  copyLineNumbers: boolean;
-  /** log-viewer copy shaping: strip a leading timestamp column from copied lines */
-  copyStripTimestamp: boolean;
   /** log-viewer beautify toggles (structure tint / JSON pretty / dim stack frames) */
-  logStructure: boolean;
-  logJson: boolean;
-  logStack: boolean;
   /** saved file-panel paths per connectionId */
   favorites: Record<string, string[]>;
 }
@@ -73,11 +67,6 @@ export function defaultStyleSettings(): StyleSettings {
     fontSize: 13,
     scrollback: 5000,
     ctrlVPaste: true,
-    copyLineNumbers: false,
-    copyStripTimestamp: false,
-    logStructure: true,
-    logJson: true,
-    logStack: true,
     favorites: {},
   };
 }
@@ -99,11 +88,6 @@ type StoredSettings = {
   fontSize?: number;
   scrollback?: number;
   ctrlVPaste?: boolean;
-  copyLineNumbers?: boolean;
-  copyStripTimestamp?: boolean;
-  logStructure?: boolean;
-  logJson?: boolean;
-  logStack?: boolean;
   favorites?: Record<string, string[]>;
 };
 
@@ -156,11 +140,6 @@ function applyStored(settings: StyleSettings, stored: StoredSettings): void {
     settings.scrollback = Math.min(100000, Math.max(500, Math.round(stored.scrollback)));
   }
   if (typeof stored.ctrlVPaste === "boolean") settings.ctrlVPaste = stored.ctrlVPaste;
-  if (typeof stored.copyLineNumbers === "boolean") settings.copyLineNumbers = stored.copyLineNumbers;
-  if (typeof stored.copyStripTimestamp === "boolean") settings.copyStripTimestamp = stored.copyStripTimestamp;
-  if (typeof stored.logStructure === "boolean") settings.logStructure = stored.logStructure;
-  if (typeof stored.logJson === "boolean") settings.logJson = stored.logJson;
-  if (typeof stored.logStack === "boolean") settings.logStack = stored.logStack;
   if (stored.favorites && typeof stored.favorites === "object" && !Array.isArray(stored.favorites)) {
     const favorites: Record<string, string[]> = {};
     for (const [key, value] of Object.entries(stored.favorites)) {
@@ -208,11 +187,6 @@ export function saveStyleSettings(settings: StyleSettings): void {
           fontSize: settings.fontSize,
           scrollback: settings.scrollback,
           ctrlVPaste: settings.ctrlVPaste,
-          copyLineNumbers: settings.copyLineNumbers,
-          copyStripTimestamp: settings.copyStripTimestamp,
-          logStructure: settings.logStructure,
-          logJson: settings.logJson,
-          logStack: settings.logStack,
           favorites: settings.favorites,
         },
       },
@@ -582,16 +556,6 @@ export function renderStylePop(
   schemeSelect.value = state.scheme;
   schemeSelect.addEventListener("change", () => commit((draft) => (draft.scheme = schemeSelect.value)));
   settingCard(t("schemeLabel"), t("schemeDesc"), schemeSelect);
-
-  // log-viewer copy shaping: line-number prefixes and timestamp stripping
-  // apply to every copy action in the log viewer; the context menu always
-  // offers a one-shot escape hatch in the other direction
-  {
-    const lineNumbers = makeSwitch(state.copyLineNumbers, (value) => commit((draft) => (draft.copyLineNumbers = value)), true);
-    settingCard(t("copyLineNumbersLabel"), t("copyLineNumbersDesc"), lineNumbers);
-    const stripTs = makeSwitch(state.copyStripTimestamp, (value) => commit((draft) => (draft.copyStripTimestamp = value)), true);
-    settingCard(t("copyStripTimestampLabel"), t("copyStripTimestampDesc"), stripTs);
-  }
 
   // terminal font: custom family ("" = follow the host) + size in px
   {
