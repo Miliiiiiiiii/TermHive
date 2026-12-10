@@ -1039,7 +1039,10 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus, selec
   z-index: 80;
   display: grid;
   place-items: center;
-  background: rgba(0, 0, 0, 0.5);
+  /* near-opaque: the log viewer is a long-lived work surface opened FROM the
+     file panel — at 50% the panel's path input shone through and read as an
+     input box stacked on the viewer's own filter box */
+  background: rgba(0, 0, 0, 0.85);
 }
 .editor-card {
   display: flex;
