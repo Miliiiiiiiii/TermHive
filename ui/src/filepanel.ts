@@ -1237,7 +1237,6 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
           <button class="btn ghost small" data-act="mode" title="${t("logFilterModeTitle")}">${t("logFilterDim")}</button>
           <button class="btn ghost small" data-act="color" title="${t("logColorLabel")}">${t("logColorLabel")}</button>
           <button class="btn ghost small" data-act="structure" title="${t("logStructureTitle")}">${t("logStructureLabel")}</button>
-          <button class="btn ghost small" data-act="wrap" title="${t("logWrapTitle")}">${t("logWrapLabel")}</button>
           <button class="btn ghost small" data-act="json" title="${t("logJsonTitle")}">${t("logJsonLabel")}</button>
           <button class="btn ghost small" data-act="stack" title="${t("logStackTitle")}">${t("logStackLabel")}</button>
           <span class="spacer"></span>
@@ -1256,7 +1255,6 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
     const modeButton = overlay.querySelector<HTMLButtonElement>('[data-act="mode"]')!;
     const colorButton = overlay.querySelector<HTMLButtonElement>('[data-act="color"]')!;
     const structureButton = overlay.querySelector<HTMLButtonElement>('[data-act="structure"]')!;
-    const wrapButton = overlay.querySelector<HTMLButtonElement>('[data-act="wrap"]')!;
     const jsonButton = overlay.querySelector<HTMLButtonElement>('[data-act="json"]')!;
     const stackButton = overlay.querySelector<HTMLButtonElement>('[data-act="stack"]')!;
     title.textContent = path;
@@ -1271,34 +1269,27 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
     });
     const filter = new LogLineFilter();
     // shape-aware beautify stage ahead of the needle filter: structure tint,
-    // line wrap/fold, JSON pretty-print, stack-frame dimming. Transforms are
-    // display-only and stream-forward (already-written rows are never
-    // revisited) — the same contract as the filter below it
+    // JSON pretty-print, stack-frame dimming. Transforms are display-only and
+    // stream-forward (already-written rows are never revisited) — the same
+    // contract as the filter below it
     const beautifier = new LogBeautifier(highlighter, {
       structure: true,
-      wrap: false,
       json: true,
       stack: true,
     });
-    const syncBeautifyWidth = (): void => {
-      beautifier.width = Math.max(80, term.cols());
-    };
-    // the four beautify toggles are plugin-wide settings (saved through the
+    // the beautify toggles are plugin-wide settings (saved through the
     // shared blob), unlike 着色 which keeps its view-local override below
     let currentSettings: StyleSettings | null = null;
     const applyBeautifySettings = (settings: StyleSettings): void => {
       beautifier.state.structure = settings.logStructure;
-      beautifier.state.wrap = settings.logWrap;
       beautifier.state.json = settings.logJson;
       beautifier.state.stack = settings.logStack;
       structureButton.classList.toggle("active", settings.logStructure);
-      wrapButton.classList.toggle("active", settings.logWrap);
       jsonButton.classList.toggle("active", settings.logJson);
       stackButton.classList.toggle("active", settings.logStack);
     };
     for (const [button, key] of [
       [structureButton, "logStructure"],
-      [wrapButton, "logWrap"],
       [jsonButton, "logJson"],
       [stackButton, "logStack"],
     ] as const) {
@@ -1691,10 +1682,8 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
 
     document.querySelector("#app")!.append(overlay);
     term.fit();
-    syncBeautifyWidth();
     const fitObserver = new ResizeObserver(() => {
       term.fit();
-      syncBeautifyWidth();
     });
     fitObserver.observe(body);
 

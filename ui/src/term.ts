@@ -222,9 +222,12 @@ export function createTerminal(
     // log mode: break double-click words on log separators too (timestamps,
     // key=value, syslog pipes) and select the word under a right-click; a
     // touch of line height makes long log sessions easier to scan (the
-    // interactive shells keep the tighter default)
+    // interactive shells keep the tighter default). convertEol because the
+    // viewer writes raw file bytes with no tty in between — a bare LF would
+    // only move the cursor DOWN (each line starting where the previous one
+    // ended, the classic staircase) instead of returning to column 0
     ...(options.logMode
-      ? { wordSeparator: ' ()[]{}\',"|:=', rightClickSelectsWord: true as const, lineHeight: 1.15 }
+      ? { wordSeparator: ' ()[]{}\',"|:=', rightClickSelectsWord: true as const, lineHeight: 1.15, convertEol: true }
       : {}),
   });
   const fitAddon = new FitAddon();

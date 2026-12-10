@@ -210,7 +210,9 @@ export function installMockBridge(context: Record<string, unknown>): void {
             ];
             let tick = 0;
             const timer = window.setInterval(() => {
-              push("tail/fw-demo", `${lines[tick]}\r\n`);
+              // LF-only on purpose: real Linux log files carry no CR — this
+              // is the exact shape that used to staircase before convertEol
+              push("tail/fw-demo", `${lines[tick]}\n`);
               tick += 1;
               if (tick >= lines.length) window.clearInterval(timer);
             }, 350);

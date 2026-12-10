@@ -1,8 +1,8 @@
 // Log beautifier: the log viewer's line-rewrite stage. Where Highlighter
 // colorizes by user rules, this pass understands log SHAPE — it recognizes
 // the `timestamp LEVEL [thread] -class:` prefix, dims the metadata so the
-// message pops, folds over-wide lines (single-line JSON dumps) to one row,
-// pretty-prints trailing JSON payloads and dims exception stack frames.
+// message pops, pretty-prints trailing JSON payloads and dims exception
+// stack frames.
 //
 // Pipeline position: raw tail bytes → LogBeautifier → LogLineFilter → xterm.
 // Like the Highlighter it only ever transforms COMPLETE lines; a trailing
@@ -15,9 +15,6 @@ import { t } from "./i18n";
 export interface LogBeautifyState {
   /** 结构着色: dim timestamp/thread/class, fixed-width colored level token */
   structure: boolean;
-  /** 自动换行: true = over-wide lines wrap naturally across rows; false =
-   *  they fold to one row (head + ellipsis + tail + folded badge) */
-  wrap: boolean;
   /** JSON 美化: pretty-print a trailing JSON payload (size/row capped) */
   json: boolean;
   /** 栈帧置暗: `at com.foo…` exception frames render dim */
@@ -54,10 +51,10 @@ const LEVEL_COLOR: Record<string, string> = {
 // java/js stack frames: `    at com.foo.Bar.method(Bar.java:92)`
 const STACK_FRAME = /^\s*at\s+[\w$.]/;
 
-// JSON pretty guards: parse payloads up to 8 KB (bigger ones stay folded or
-// plain — a 1 MB single-line JSON must never block the stream on parse +
-// stringify), and cap the rendered block so one huge array cannot flush the
-// scrollback single-handedly
+// JSON pretty guards: parse payloads up to 8 KB (bigger ones stay plain — a
+// 1 MB single-line JSON must never block the stream on parse + stringify),
+// and cap the rendered block so one huge array cannot flush the scrollback
+// single-handedly
 const JSON_PARSE_MAX = 8192;
 const JSON_ROWS_MAX = 40;
 
@@ -84,8 +81,6 @@ function prettyJsonRows(value: unknown): string[] {
 
 export class LogBeautifier {
   readonly state: LogBeautifyState;
-  /** terminal column count — fold width; refreshed by the viewer on fit */
-  width = 200;
   private readonly highlighter: Highlighter;
   private decoder = new TextDecoder();
   private encoder = new TextEncoder();
@@ -123,11 +118,6 @@ export class LogBeautifier {
       if (match) return this.structured(match, plain) + cr;
     }
 
-    // fold check on the plain text; folding an ANSI-styled line would cut
-    // spans mid-sequence, so folded rows are rebuilt from plain segments
-    if (!this.state.wrap && plain.length > this.width) {
-      return this.folded(plain) + cr;
-    }
     return this.highlighter.styleCompleteLine(body) + cr;
   }
 
@@ -155,48 +145,11 @@ export class LogBeautifier {
       }
     }
 
-    if (!this.state.wrap && plain.length > this.width) {
-      // fold the message column only; keep the colored prefix as-is. The
-      // fold budget must subtract the prefix (timestamp + level + thread +
-      // class ≈ 80+ columns on ccs-style logs) or the rebuilt row still
-      // overflows the terminal and wraps anyway
-      const prefix = ts.length + 1 + Math.max(5, level.length) + meta.length;
-      return head + this.foldText(message, this.width - prefix);
-    }
-
     let styled = this.highlighter.styleText(message);
     if (styled === message && (level === "ERROR" || level === "FATAL")) {
       // rules had nothing to say: the level alone still tints the message
       styled = styleFor("red").start + styled + styleFor("red").end;
     }
     return head + styled;
-  }
-
-  /** fold an over-wide plain line: head + dim ellipsis + tail + size badge */
-  private folded(plain: string): string {
-    return this.foldText(plain, this.width);
-  }
-
-  /** avail = columns the text itself may occupy (whole row, or the message
-   *  column after a structured prefix has taken its share). Head, tail and
-   *  badge all shrink to fit so the rebuilt row lands on ONE terminal line. */
-  private foldText(text: string, avail: number): string {
-    const budget = Math.max(40, avail);
-    const badgeFor = (omitted: number): string =>
-      omitted >= 1024 ? ` ${t("logFoldPrefix")}+${(omitted / 1024).toFixed(1)}KB` : ` ${t("logFoldPrefix")}+${omitted}`;
-    let tailLen = Math.min(42, Math.max(12, budget - 40));
-    let badge = badgeFor(text.length - tailLen);
-    // 3 cols for " ⋯ " + ~10 cols of CJK/safety margin
-    let headLen = budget - tailLen - badge.length - 13;
-    if (headLen < 16) {
-      // narrow remainder (a long structured prefix ate most of the row):
-      // trade tail length down before giving up single-row-ness
-      tailLen = Math.max(12, budget - 16 - badge.length - 13);
-      badge = badgeFor(text.length - tailLen);
-      headLen = Math.max(8, budget - tailLen - badge.length - 13);
-    }
-    const tail = text.slice(-tailLen);
-    const head = text.slice(0, headLen);
-    return `${head}${DIM} ⋯ ${RESET}${tail}${dim(badge)}`;
   }
 }
