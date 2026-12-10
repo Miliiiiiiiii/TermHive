@@ -392,12 +392,8 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
         edit.title = t("editFile");
         edit.addEventListener("click", () => void openEditor(joinRemote(cwd, entry.name)));
         actions.append(edit);
-        const follow = document.createElement("button");
-        follow.className = "icon-btn";
-        follow.innerHTML = icon("follow", 14);
-        follow.title = t("followLog");
-        follow.addEventListener("click", () => openLogView(joinRemote(cwd, entry.name)));
-        actions.append(follow);
+        // follow-log entry lives in the row context menu only — the
+        // per-row hover icon was retired at the user's request
       }
       const rename = document.createElement("button");
       rename.className = "icon-btn";
@@ -1195,9 +1191,10 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
   // scrollback for free. Scroll lock: writing new output pins the view only
   // while the user is AT the bottom; scrolling up pauses following and shows
   // a "new output" pill, jumping back down resumes.
-  // Live filter: lines that do not contain the needle are dimmed (or hidden)
-  // from the moment the needle is set — already-written scrollback cannot be
-  // rewritten, so the filter applies to the stream, not the past.
+  // Live filter: lines that do not contain the needle are dimmed (or
+  // hidden). Filter and beautify toggles re-run over the whole buffered
+  // stream (terminal reset + replay) so they apply to what is already on
+  // screen, not just to future lines.
   class LogLineFilter {
     needle = "";
     hide = false;
@@ -1269,14 +1266,37 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
     });
     const filter = new LogLineFilter();
     // shape-aware beautify stage ahead of the needle filter: structure tint,
-    // JSON pretty-print, stack-frame dimming. Transforms are display-only and
-    // stream-forward (already-written rows are never revisited) — the same
-    // contract as the filter below it
+    // JSON pretty-print, stack-frame dimming
     const beautifier = new LogBeautifier(highlighter, {
       structure: true,
       json: true,
       stack: true,
     });
+    // raw (pre-pipeline) copy of everything the viewer has shown, capped —
+    // the source for replays. Filter/toggle changes must apply to the whole
+    // visible log immediately (users type a needle AFTER seeing the noise),
+    // so instead of rewriting scrollback (impossible in xterm) the viewer
+    // resets and re-feeds the buffered stream through a fresh pipeline
+    let rawFollow = "";
+    const rawDecoder = new TextDecoder();
+    const replayEncoder = new TextEncoder();
+    const RAW_FOLLOW_CAP = 4_000_000;
+    const replay = (): void => {
+      if (!rawFollow) return;
+      const freshBeautifier = new LogBeautifier(highlighter, { ...beautifier.state });
+      const freshFilter = new LogLineFilter();
+      freshFilter.needle = filter.needle;
+      freshFilter.hide = filter.hide;
+      term.terminal.reset();
+      pendingLines = 0;
+      term.terminal.write(
+        freshFilter.process(freshBeautifier.process(replayEncoder.encode(rawFollow))),
+        () => {
+          if (follow === "following") term.terminal.scrollToBottom();
+          refreshPill();
+        },
+      );
+    };
     // the beautify toggles are plugin-wide settings (saved through the
     // shared blob), unlike 着色 which keeps its view-local override below
     let currentSettings: StyleSettings | null = null;
@@ -1287,6 +1307,7 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
       structureButton.classList.toggle("active", settings.logStructure);
       jsonButton.classList.toggle("active", settings.logJson);
       stackButton.classList.toggle("active", settings.logStack);
+      replay();
     };
     for (const [button, key] of [
       [structureButton, "logStructure"],
@@ -1312,13 +1333,20 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
       localColor = colorOn;
       highlighter.setEnabled(colorOn);
       syncColorButton();
+      replay();
     });
+    // typing a needle re-filters the whole visible log, not just future
+    // lines — debounced so a fast typist doesn't replay per keystroke
+    let filterDebounce: ReturnType<typeof setTimeout> | undefined;
     filterInput.addEventListener("input", () => {
       filter.needle = filterInput.value.trim();
+      clearTimeout(filterDebounce);
+      filterDebounce = setTimeout(replay, 250);
     });
     modeButton.addEventListener("click", () => {
       filter.hide = !filter.hide;
       modeButton.textContent = filter.hide ? t("logFilterOnly") : t("logFilterDim");
+      replay();
     });
 
     let detachChannel: (() => void) | undefined;
@@ -1696,6 +1724,9 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
         // subscribe BEFORE ready: the follower emits nothing until tail/ready,
         // so no byte can be dropped by the demux
         detachChannel = onBinaryChannel(`tail/${taskId}`, (data) => {
+          // keep the pre-pipeline copy for replays before anyone transforms it
+          rawFollow += rawDecoder.decode(data, { stream: true });
+          if (rawFollow.length > RAW_FOLLOW_CAP) rawFollow = rawFollow.slice(-RAW_FOLLOW_CAP);
           const styled = filter.process(beautifier.process(data));
           if (follow !== "following") {
             for (const byte of styled) pendingLines += byte === 0x0a ? 1 : 0;
