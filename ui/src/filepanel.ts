@@ -427,6 +427,27 @@ export function createFilePanel(shellId: string, startDir?: string, connectionId
         }
       });
       actions.append(download, rename, del);
+      // context menu mirrors the row actions (discoverability: the follow
+      // entry only shows on hover at the row's tail, a right-click makes the
+      // rich log viewer reachable without finding that icon). Items forward
+      // to the existing handlers — the same behavior as clicking the buttons
+      row.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        const items: MenuItem[] = [];
+        if (entry.isDir) {
+          items.push({ label: t("openEntry"), action: () => void load(joinRemote(cwd, entry.name)) });
+        } else {
+          items.push({ label: t("editFile"), action: () => void openEditor(joinRemote(cwd, entry.name)) });
+          items.push({ label: t("followLog"), action: () => openLogView(joinRemote(cwd, entry.name)) });
+        }
+        items.push({ separator: true });
+        items.push(
+          { label: t("download"), action: () => void downloadEntry(entry) },
+          { label: t("rename"), action: () => void rename.click() },
+          { label: t("remove"), action: () => void del.click() },
+        );
+        showContextMenu(items, event.clientX, event.clientY);
+      });
       row.addEventListener("dblclick", () => {
         if (entry.isDir) void load(joinRemote(cwd, entry.name));
       });
