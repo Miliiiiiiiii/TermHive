@@ -2,7 +2,7 @@
 
 本文件记录每个**发布版本**的变更。版本规则见 [docs/VERSIONING.md](docs/VERSIONING.md)。
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-13
 
 首个版本:SSH 终端 + SFTP 文件管理的 DBX 插件,连接保存在 DBX 原生连接列表。
 
