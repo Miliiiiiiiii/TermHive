@@ -2,6 +2,15 @@
 
 本文件记录每个**发布版本**的变更。版本规则见 [docs/VERSIONING.md](docs/VERSIONING.md)。
 
+## [0.1.1] - 2026-12-14
+
+商店上架安全审查(dbx-store)修复批次:
+
+- **`exec_readonly` 只读白名单写逃逸修复**:分类器此前对 `sort`/`uniq`/`git`/`file`/`date`/`hostname` 信任任意参数,但它们各有写输出形式(`sort -o`/`--output`/`--compress-program`、`uniq` 的第二个位置参数、`git diff --output`、`file -C`、`date -s`、带参 `hostname`)——`echo ... | sort -o <path>` 可经免审批通道写任意文件。现在这些写输出旗标/参数形态全部拒绝,并有单测覆盖审查中实测的全部逃逸命令;顺带修复旗标黑名单比对的大小写问题(`file -C` 此前因大小写不匹配漏拦)
+- **MCP 工具表对齐**:移除后端未在 manifest 声明的 `tail_start`/`tail_read`/`tail_stop` 三个 AI 日志跟随工具(随 0.1.0 的查看器移除已成死代码,DBX 对未声明工具本就不暴露)——现在后端工具集与 manifest 声明严格一致(9 个)
+- **权限最小化**:manifest 移除零调用的 `host.ai`(MCP 工具的暴露由 `external_tools` + 工具表 access 决定,与该权限无关)
+- e2e 测试移除已删除的 `tail/start` 调用(release workflow 只构建不跑测试,此前未拦住)
+
 ## [0.1.0] - 2026-12-13
 
 首个版本:SSH 终端 + SFTP 文件管理的 DBX 插件,连接保存在 DBX 原生连接列表。
@@ -139,4 +148,3 @@
 > rc 验证构建：0.1.0-rc.27（2026-12-10）
 > rc 验证构建：0.1.0-rc.28（2026-12-10）
 > rc 验证构建：0.1.0-rc.29（2026-12-10）
-> rc 验证构建：0.1.0-rc.30（2026-12-10）

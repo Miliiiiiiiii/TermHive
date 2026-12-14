@@ -438,32 +438,6 @@ try {
   // 1 MiB of repeated payload compresses to a few KiB, so assert on entries
   expect(zipBytes.toString("latin1").includes("up.bin"), "zip contains the up.bin entry");
 
-  // ---- log follow mode: tail/<taskId> streams the file's growth ----
-  const logPath = join(home.path, "follow.log");
-  await call("fs/write", { shellId, path: logPath, contentBase64: Buffer.from("line-1\nline-2\n").toString("base64") });
-  const followStart = await call("tail/start", { shellId, path: logPath, lines: 10 });
-  const followId = followStart.taskId;
-  expect(Boolean(followId), "tail/start registers a follower");
-  // gated like downloads: nothing may flow before tail/ready (the UI demux
-  // drops unsubscribed frames)
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  expect(channelData(`tail/${followId}`).length === 0, "no follow bytes flow before tail/ready");
-  await call("tail/ready", { taskId: followId });
-  await waitChannelIncludes(`tail/${followId}`, "line-2", "initial tail window streams");
-  // growth: fs/write replaces the file with longer content; the follower
-  // (re-opening by path each poll) picks up the appended bytes
-  await call("fs/write", {
-    shellId,
-    path: logPath,
-    contentBase64: Buffer.from("line-1\nline-2\nline-3-appended\n").toString("base64"),
-  });
-  await waitChannelIncludes(`tail/${followId}`, "line-3-appended", "followed growth streams");
-  await call("tail/stop", { taskId: followId });
-  await waitFor(
-    (n) => n.method === "tail.done" && n.params.taskId === followId,
-    "follow teardown notification",
-  );
-
   // ---- second session to the same server (multi-session requirement) ----
   const second = await call("session/newShell", { connectionId: "conn-e2e-1", cols: 80, rows: 24 });
   expect(Boolean(second.shellId) && second.shellId !== shellId, "newShell opens an independent second shell");

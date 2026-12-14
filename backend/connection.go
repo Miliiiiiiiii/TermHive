@@ -240,9 +240,7 @@ func (manager *Manager) DisconnectConnection(request LifecycleRequest) {
 	for _, id := range shellIDs {
 		manager.CloseShell(id)
 	}
-	// AI follow tasks and any auto-reconnect attempt must not survive the
-	// disconnect either.
-	manager.stopTailTasksForConn(connectionID)
+	// Any auto-reconnect attempt must not survive the disconnect either.
 	manager.stopReconnectSupervisor(connectionID)
 	if conn != nil {
 		conn.Close()

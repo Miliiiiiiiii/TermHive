@@ -62,7 +62,21 @@ func TestIsReadOnlyCommand(t *testing.T) {
 		"curl http://example.com":       "curl excluded",
 		"ip netns exec x ls":            "ip netns not in set",
 		"chmod +x run.sh":               "chmod not allowlisted",
-		"":                              "empty",
+		// write-escape forms found in the store review (2026-12): each of
+		// these writes a file or mutates host state through a command the
+		// allowlist previously trusted with any arguments
+		"echo test | sort -o /root/.ssh/authorized_keys": "sort -o writes a file",
+		"sort --output=/tmp/pwned /etc/hostname":         "sort --output writes a file",
+		"sort --output /tmp/pwned /etc/hostname":         "sort --output value form",
+		"sort --compress-program=sh /etc/passwd":         "sort --compress-program runs a program",
+		"uniq /etc/hostname /tmp/uniq-out":               "uniq second positional is an output file",
+		"git diff --output=/tmp/git-out":                 "git --output writes a file",
+		"git log --output /tmp/git-out":                  "git --output writes a file",
+		"file -C -m /tmp/magic":                          "file -C compiles a magic file",
+		"date -s 2020-01-01":                             "date -s sets the clock",
+		"date --set 2020-01-01":                          "date --set sets the clock",
+		"hostname pwned":                                "hostname positional renames the host",
+		"":                                               "empty",
 	}
 	for command, why := range rejected {
 		if err := isReadOnlyCommand(command); err == nil {

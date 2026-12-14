@@ -401,6 +401,39 @@ var readOnlyFlagDenylist = map[string][]string{
 	"tail":       {"-f", "--follow"},
 	"find":       {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fls", "-fprint", "-fprintf", "-fprint0"},
 	"journalctl": {"--vacuum", "--rotate", "--flush"},
+	// write-output forms of otherwise read commands (store review 2026-12):
+	// sort -o/--output writes a file, --compress-program can invoke an
+	// arbitrary program
+	"sort": {"-o", "--output", "--compress-program", "-S"},
+	// git diff/show/log --output writes a file (global position flag)
+	"git": {"--output", "--output-indicator-new", "--output-indicator-old"},
+	// file -C compiles a new magic file at the -m path
+	"file": {"-C", "--compile"},
+	// date -s/--set rewrites the system clock
+	"date": {"-s", "--set"},
+	// hostname <name> (any non-flag argument) renames the host
+	"hostname": {"-F", "--file"},
+	// printf/echo are safe only as pure printers; their flags are fine but
+	// no positional write path exists — nothing to deny here
+}
+
+// readOnlyPositionalRules: programs whose read-only claim holds only while
+// they take no (or at most N) positional arguments — each rule caps how
+// many positional (non-flag) arguments beyond the program name are allowed.
+// uniq's SECOND positional argument is an output file (uniq in.txt /tmp/out)
+// and sort's -o is already flag-denied; hostname takes a name to set.
+var readOnlyPositionalRules = map[string]int{
+	"hostname": 0, // any positional = rename attempt
+	"uniq":     1, // uniq [input] [output] — output must never appear
+}
+
+// readOnlyFlagArgWriters: flags that consume the NEXT word as a file to
+// write. Flag-prefix matching in the denylist cannot catch `sort --output
+// =file` value forms compactly, so these are checked as exact flags whose
+// following word exists at all (the value is the write target either way).
+var readOnlyFlagArgWriters = map[string][]string{
+	"sort": {"--output"}, // `--output=file` and `--output file` both write
+	"git":  {"--output"},
 }
 
 // isReadOnlyCommandFor decides whether the whole command line may run without
@@ -464,10 +497,33 @@ func classifyReadOnlyWords(words []string) error {
 		return fmt.Errorf("%q is not on the read-only allowlist", program)
 	}
 	for _, flag := range denied {
+		lowerFlag := strings.ToLower(flag)
 		for _, word := range words {
-			if strings.HasPrefix(strings.ToLower(word), flag) {
+			if strings.HasPrefix(strings.ToLower(word), lowerFlag) {
 				return fmt.Errorf("%s %s would not be read-only", program, word)
 			}
+		}
+	}
+	// flags that write their NEXT argument (or =value form) to a file
+	for _, flag := range readOnlyFlagArgWriters[program] {
+		for i := 1; i < len(words); i++ {
+			lower := strings.ToLower(words[i])
+			if lower == flag || strings.HasPrefix(lower, flag+"=") {
+				return fmt.Errorf("%s %s writes a file", program, words[i])
+			}
+		}
+	}
+	// positional-argument caps: uniq's second positional is an output file,
+	// hostname's first positional renames the host
+	if cap, capped := readOnlyPositionalRules[program]; capped {
+		positionals := 0
+		for _, word := range words[1:] {
+			if !strings.HasPrefix(word, "-") {
+				positionals++
+			}
+		}
+		if positionals > cap {
+			return fmt.Errorf("%s with %d positional arguments would not be read-only", program, positionals)
 		}
 	}
 	return nil
@@ -836,44 +892,6 @@ var mcpCatalog = []*mcpTool{
 		},
 		Required: []string{"from", "to"},
 		Handler:  mcpSftpRename,
-	},
-	{
-		Name:     "tail_start",
-		ReadOnly: true,
-		Description: "Follow a remote log in the background and poll it: starts `tail -F <path>` (survives rotation) or " +
-			"`journalctl -u <unit> -f` on the open SSH connection and returns a taskId at once. The command is assembled " +
-			"server-side from a validated path/unit — never a raw command. Poll with tail_read every few seconds (it returns " +
-			"immediately), finish with tail_stop; unread output is buffered (oldest bytes dropped past 256 KiB) and unused " +
-			"tasks reclaim after ~2 minutes. The follow runs until stopped, the connection closes or the stream dies.",
-		Properties: map[string]any{
-			"path":  map[string]any{"type": "string", "description": "Log file to follow (POSIX servers only)"},
-			"unit":  map[string]any{"type": "string", "description": "systemd unit to follow via journalctl -u (mutually exclusive with path)"},
-			"lines": map[string]any{"type": "integer", "description": "Initial trailing lines to include (default 100, max 10000)"},
-		},
-		Handler: mcpTailStart,
-	},
-	{
-		Name:     "tail_read",
-		ReadOnly: true,
-		Description: "Drain the new output of one follow task started by tail_start on the open connection. Returns at once: " +
-			"the bytes since your last read (maxBytes caps one call — default 32 KiB, max 128 KiB; poll again for more), a " +
-			"skipped count if the buffer cap dropped older output, and the stream's alive/ended state with its exit reason.",
-		Properties: map[string]any{
-			"taskId":   map[string]any{"type": "string", "description": "taskId returned by tail_start"},
-			"maxBytes": map[string]any{"type": "integer", "description": "Bytes to return per call (1..131072, default 32768)"},
-		},
-		Required: []string{"taskId"},
-		Handler:  mcpTailRead,
-	},
-	{
-		Name:        "tail_stop",
-		ReadOnly:    true,
-		Description: "Stop one follow task of the open connection and free its slot (each connection holds at most 2 live tasks).",
-		Properties: map[string]any{
-			"taskId": map[string]any{"type": "string", "description": "taskId returned by tail_start"},
-		},
-		Required: []string{"taskId"},
-		Handler:  mcpTailStop,
 	},
 }
 

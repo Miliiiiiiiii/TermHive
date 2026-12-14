@@ -187,12 +187,6 @@ export function installMockBridge(context: Record<string, unknown>): void {
           }, 200);
           return { ok: true };
         }
-        case "tail/start":
-          return { taskId: "fw-demo" };
-        case "tail/ready":
-          return { ok: true };
-        case "tail/stop":
-          return { ok: true };
         default:
           throw new Error(`mock: ${method} not implemented`);
       }
