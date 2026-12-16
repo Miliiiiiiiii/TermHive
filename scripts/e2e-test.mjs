@@ -299,15 +299,15 @@ try {
   // ---- MCP tool surface: discovery, gating and execution ----
   const catalog = await call("mcp/tools", { connectionId: "conn-e2e-1" });
   const names = catalog.tools.map((tool) => tool.name).sort();
-  expect(names.length === 12, `mcp/tools lists 12 tools (got ${names.length})`);
+  expect(names.length === 9, `mcp/tools lists 9 tools (got ${names.length})`);
   expect(
     names.join(",") ===
-      "exec,exec_readonly,sftp_list_dir,sftp_mkdir,sftp_read_file,sftp_remove,sftp_rename,sftp_stat,sftp_write_file,tail_read,tail_start,tail_stop",
+      "exec,exec_readonly,sftp_list_dir,sftp_mkdir,sftp_read_file,sftp_remove,sftp_rename,sftp_stat,sftp_write_file",
     "mcp/tools catalog names match",
   );
   expect(
-    catalog.tools.filter((tool) => tool.annotations?.readOnlyHint === true).length === 7,
-    "7 tools are annotated read-only",
+    catalog.tools.filter((tool) => tool.annotations?.readOnlyHint === true).length === 4,
+    `4 tools are annotated read-only (got ${catalog.tools.filter((tool) => tool.annotations?.readOnlyHint === true).length})`,
   );
   expect(
     catalog.tools.every((tool) => tool.inputSchema?.properties?.dbx_connection && tool.inputSchema?.properties?.connectionId),
@@ -364,36 +364,6 @@ try {
   expect(
     rootRm.isError === true && rootRm.content[0].text.includes("refusing"),
     "sftp_remove refuses the filesystem root",
-  );
-
-  // ---- MCP follow tools: fixed-shape commands, honest failure reporting ----
-  const tailNoArgs = await call("mcp/call", { tool: "tail_start", arguments: { connectionId: "conn-e2e-1" } });
-  expect(
-    tailNoArgs.isError === true && tailNoArgs.content[0].text.includes("path"),
-    "tail_start demands a path or unit",
-  );
-  // testsrv answers every exec by printing EXEC:<command> and exiting at
-  // once, so a follow stream "ends immediately" — the start must fail with
-  // the captured output instead of handing out a dead taskId
-  const tailImmediate = await call("mcp/call", {
-    tool: "tail_start",
-    arguments: { path: join(home.path, "up.bin"), connectionId: "conn-e2e-1" },
-  });
-  expect(
-    tailImmediate.isError === true && tailImmediate.content[0].text.includes("ended immediately"),
-    "tail_start reports an immediately-ending stream as a failed start",
-  );
-  expect(
-    tailImmediate.content[0].text.includes("EXEC:tail"),
-    "the failed follow start carries the program's output",
-  );
-  const tailUnknown = await call("mcp/call", {
-    tool: "tail_read",
-    arguments: { taskId: "tf-none", connectionId: "conn-e2e-1" },
-  });
-  expect(
-    tailUnknown.isError === true && tailUnknown.content[0].text.includes("no follow task"),
-    "tail_read refuses unknown task ids",
   );
 
   // ---- download over down/<transferId>, acking each chunk ----

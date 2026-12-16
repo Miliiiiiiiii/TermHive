@@ -436,6 +436,153 @@ var readOnlyFlagArgWriters = map[string][]string{
 	"git":  {"--output"},
 }
 
+// readOnlyActionRules: subcommand-gated programs whose subcommand table
+// alone is not enough — the NEXT word after the subcommand must also be one
+// of these action verbs or the command mutates state. `ip link set lo up`
+// is a write; `ip link show` is a read (store review 2026-12: the first
+// subcommand word alone lets `ip link set` slip through).
+var readOnlyActionRules = map[string]map[string]map[string]bool{
+	"ip": {
+		"link":   {"show": true, "list": true},
+		"addr":   {"show": true, "list": true},
+		"address": {"show": true, "list": true},
+		"a":      {"show": true, "list": true},
+		"route":  {"show": true, "list": true},
+		"r":      {"show": true, "list": true},
+		"neigh":  {"show": true, "list": true},
+		"n":      {"show": true, "list": true},
+		"rule":   {"show": true, "list": true},
+	},
+}
+
+// expandAnsiC decodes bash/zsh $'…' ANSI-C quoting (the store review used
+// $'\x2do' to smuggle a short flag past a literal comparison). Returns the
+// decoded string, or the original when it is not $'-quoted.
+func expandAnsiC(word string) string {
+	if !strings.HasPrefix(word, "$'") || !strings.HasSuffix(word, "'") || len(word) < 3 {
+		return word
+	}
+	body := word[2 : len(word)-1]
+	var out []byte
+	for i := 0; i < len(body); i++ {
+		c := body[i]
+		if c != '\\' || i+1 >= len(body) {
+			out = append(out, c)
+			continue
+		}
+		i++
+		switch body[i] {
+		case 'n':
+			out = append(out, '\n')
+		case 't':
+			out = append(out, '\t')
+		case 'r':
+			out = append(out, '\r')
+		case 'x':
+			// up to two hex digits
+			value, width := 0, 0
+			for width < 2 && i+1+width < len(body) {
+				d := hexDigit(body[i+1+width])
+				if d < 0 {
+					break
+				}
+				value = value*16 + d
+				width++
+			}
+			i += width
+			out = append(out, byte(value))
+		default:
+			out = append(out, body[i])
+		}
+	}
+	return string(out)
+}
+
+func hexDigit(c byte) int {
+	switch {
+	case c >= '0' && c <= '9':
+		return int(c - '0')
+	case c >= 'a' && c <= 'f':
+		return int(c-'a') + 10
+	case c >= 'A' && c <= 'F':
+		return int(c-'A') + 10
+	}
+	return -1
+}
+
+// expandBraces expands a leading bash brace pattern like {-o,/tmp/x} into its
+// alternatives (the review wrote `sort {-o,/tmp/x}` to hide a flag). Only
+// whole-word {...} with commas is expanded; anything more exotic is not
+// read-only's problem (the expanded words land in the same classifier).
+func expandBraces(word string) []string {
+	if !strings.HasPrefix(word, "{") || !strings.HasSuffix(word, "}") {
+		return nil
+	}
+	body := word[1 : len(word)-1]
+	if !strings.Contains(body, ",") || strings.ContainsAny(body, "{}") {
+		return nil
+	}
+	return strings.Split(body, ",")
+}
+
+// normalizeFlagWords peels shell-level disguises off one word and returns
+// the candidate strings it could stand for: ANSI-C decoded forms, brace
+// alternatives, and the word itself. The classifier compares denylist flags
+// against every candidate.
+func normalizeFlagWords(word string) []string {
+	candidates := []string{word}
+	if decoded := expandAnsiC(word); decoded != word {
+		candidates = append(candidates, decoded)
+	}
+	for _, base := range candidates {
+		candidates = append(candidates, expandBraces(base)...)
+	}
+	return candidates
+}
+
+// flagTouchesDenylist reports whether a candidate word (already lowercased)
+// matches a denylist flag per getopt semantics:
+//   - long flags (--output): the word's long option (before '=') may be a
+//     UNIQUE-PREFIX abbreviation of the denied flag, or vice versa
+//   - short clusters (-ro): every single-letter position is a denied flag
+//   - exact/prefix matching otherwise
+func flagTouchesDenylist(candidate, flag string) bool {
+	if candidate == flag {
+		return true
+	}
+	if strings.HasPrefix(candidate, "--") && strings.HasPrefix(flag, "--") {
+		cOpt := strings.TrimPrefix(candidate, "--")
+		fOpt := strings.TrimPrefix(flag, "--")
+		// strip =value on the candidate
+		if i := strings.IndexByte(cOpt, '='); i >= 0 {
+			cOpt = cOpt[:i]
+		}
+		// GNU long options match on unique prefixes: if one is a proper
+		// prefix of the other, the shorter abbreviates the longer
+		if cOpt == fOpt || strings.HasPrefix(fOpt, cOpt) || strings.HasPrefix(cOpt, fOpt) {
+			return true
+		}
+		return false
+	}
+	if strings.HasPrefix(candidate, "-") && !strings.HasPrefix(candidate, "--") &&
+		strings.HasPrefix(flag, "-") && !strings.HasPrefix(flag, "--") {
+		// short cluster: every letter in the candidate must be checked, any
+		// denied single-letter flag inside the cluster counts
+		letters := strings.TrimPrefix(candidate, "-")
+		if i := strings.IndexByte(letters, '='); i >= 0 {
+			letters = letters[:i]
+		}
+		flagLetter := strings.TrimPrefix(flag, "-")
+		for j := 0; j < len(letters); j++ {
+			if flagLetter == string(letters[j]) {
+				return true
+			}
+		}
+		return false
+	}
+	return strings.HasPrefix(candidate, flag)
+}
+
 // isReadOnlyCommandFor decides whether the whole command line may run without
 // per-call approval on a server whose login shell is kind. Strict by design:
 // whitelisted programs only, no redirection, no substitution, no command
@@ -492,34 +639,66 @@ func classifyReadOnlyWords(words []string) error {
 		if index >= len(words) || !subs[words[index]] {
 			return fmt.Errorf("%s is only read-only with subcommands like status/show/list", program)
 		}
+		// subcommand + action verb (ip link SET / ip addr ADD mutate; only
+		// the show/list verbs stay read-only). A bare `ip addr` IS a read
+		// (show is implied) — the rule only bites when a next non-flag word
+		// exists and is not a show verb.
+		if actions, needsAction := readOnlyActionRules[program]; needsAction {
+			if verbs, known := actions[words[index]]; known {
+				next := index + 1
+				for next < len(words) && strings.HasPrefix(words[next], "-") {
+					next++
+				}
+				if next < len(words) && !verbs[words[next]] {
+					return fmt.Errorf("%s %s without show/list is not read-only", program, words[index])
+				}
+			}
+		}
 	case flagGated:
 	default:
 		return fmt.Errorf("%q is not on the read-only allowlist", program)
 	}
+	// flag denylist with getopt semantics: each word may be disguised
+	// (ANSI-C quoting, brace expansion) and GNU parses it as short clusters
+	// or unique-prefix long abbreviations — compare every normalized form
 	for _, flag := range denied {
 		lowerFlag := strings.ToLower(flag)
 		for _, word := range words {
-			if strings.HasPrefix(strings.ToLower(word), lowerFlag) {
-				return fmt.Errorf("%s %s would not be read-only", program, word)
+			for _, candidate := range normalizeFlagWords(word) {
+				if flagTouchesDenylist(strings.ToLower(candidate), lowerFlag) {
+					return fmt.Errorf("%s %s would not be read-only", program, word)
+				}
 			}
 		}
 	}
-	// flags that write their NEXT argument (or =value form) to a file
+	// flags that write their NEXT argument (or =value form) to a file.
+	// Long options abbreviate (—out= for --output), so match by prefix per
+	// flagTouchesDenylist semantics too.
 	for _, flag := range readOnlyFlagArgWriters[program] {
 		for i := 1; i < len(words); i++ {
-			lower := strings.ToLower(words[i])
-			if lower == flag || strings.HasPrefix(lower, flag+"=") {
-				return fmt.Errorf("%s %s writes a file", program, words[i])
+			for _, candidate := range normalizeFlagWords(words[i]) {
+				if flagTouchesDenylist(strings.ToLower(candidate), strings.ToLower(flag)) {
+					return fmt.Errorf("%s %s writes a file", program, words[i])
+				}
 			}
 		}
 	}
 	// positional-argument caps: uniq's second positional is an output file,
-	// hostname's first positional renames the host
+	// hostname's first positional renames the host. Brace-expanded words
+	// each count as their own positional.
 	if cap, capped := readOnlyPositionalRules[program]; capped {
 		positionals := 0
 		for _, word := range words[1:] {
-			if !strings.HasPrefix(word, "-") {
-				positionals++
+			forms := normalizeFlagWords(word)
+			for _, form := range forms {
+				if !strings.HasPrefix(form, "-") {
+					positionals++
+				}
+				if strings.HasPrefix(form, "-") && !strings.HasPrefix(form, "--") && len(form) > 2 {
+					// a short cluster like -ro is flags only, but -abc with
+					// letters is flags too — nothing positional hides there
+					continue
+				}
 			}
 		}
 		if positionals > cap {

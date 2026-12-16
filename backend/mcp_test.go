@@ -61,6 +61,10 @@ func TestIsReadOnlyCommand(t *testing.T) {
 		"ping -c1 host":                 "ping excluded",
 		"curl http://example.com":       "curl excluded",
 		"ip netns exec x ls":            "ip netns not in set",
+		"ip link set lo up":             "ip link set mutates",
+		"ip addr add 192.0.2.1/32 dev eth0": "ip addr add mutates",
+		"ip route add 10.0.0.0/8 via 1.2.3.4": "ip route add mutates",
+		"ip neigh flush all":            "ip neigh flush mutates",
 		"chmod +x run.sh":               "chmod not allowlisted",
 		// write-escape forms found in the store review (2026-12): each of
 		// these writes a file or mutates host state through a command the
@@ -76,6 +80,19 @@ func TestIsReadOnlyCommand(t *testing.T) {
 		"date -s 2020-01-01":                             "date -s sets the clock",
 		"date --set 2020-01-01":                          "date --set sets the clock",
 		"hostname pwned":                                "hostname positional renames the host",
+		// second review round (2026-12): getopt-semantics disguises
+		"sort -ro /tmp/x /etc/hostname":                  "short-option cluster hides -o",
+		"sort -uo /tmp/x /etc/hostname":                  "short-option cluster hides -o",
+		"sort --out=/tmp/x /etc/hostname":                "unique-prefix abbreviation of --output",
+		"sort --o=/tmp/x /etc/hostname":                 "one-letter prefix abbreviation",
+		"sort --comp=cat /etc/passwd":                    "abbreviated --compress-program",
+		"date -us 2020-01-01":                            "short cluster hides -s",
+		"date --se=2020-01-01":                           "abbreviated --set",
+		"file -bC -m /tmp/magic":                         "short cluster hides -C",
+		"file --comp -m /tmp/magic":                      "abbreviated --compile",
+		"hostname --fil=/tmp/x":                          "abbreviated --file",
+		"sort {-o,/tmp/x} /etc/hostname":                 "brace expansion hides -o",
+		"sort $'\\x2do' /tmp/x /etc/hostname":            "ANSI-C quoting hides -o",
 		"":                                               "empty",
 	}
 	for command, why := range rejected {

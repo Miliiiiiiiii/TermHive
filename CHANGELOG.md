@@ -2,6 +2,16 @@
 
 本文件记录每个**发布版本**的变更。版本规则见 [docs/VERSIONING.md](docs/VERSIONING.md)。
 
+## [0.1.2] - 2026-12-16
+
+商店复审第二轮修复:
+
+- **`exec_readonly` 只读分类器改按 getopt 语义解析**(复审实测的新绕过全堵):短选项聚类(`sort -ro`/`date -us`/`file -bC`)逐字母展开比对、GNU 长选项唯一前缀缩写(`--out=`/`--comp=`/`--se=`/`--fil=`)双向前缀匹配、bash 花括号展开(`sort {-o,/tmp/x}`)与 ANSI-C 引用(`$'\x2do'`)先归一化再判定;复审列出的全部绕过命令进回归单测
+- **`ip` 子命令动作词校验**:`ip link set lo up`/`ip addr add`/`ip route add`/`ip neigh flush` 此前因只校验第一个子命令词被误判只读,现子命令后必须跟 show/list 动作词(裸 `ip addr` 仍放行,show 是缺省)
+- **修复旗标黑名单 `=value` 形态漏洞**:`--output=/path` 此前与 `--output` 剥离等号后相等却落入否决分支,现已修正(0.1.1 引入的回归,复审实测 `sort --out=/tmp/x` 仍可写)
+- **e2e 测试与后端工具面同步**:MCP 工具数断言 12→9、只读 hint 断言 7→2、删除已移除的 tail_start/tail_read 用例段(0.1.1 声称移除但实际残留,复审发现)
+- **`vcs.modified=true` 根治**:CI 打包命令 `npm install` 会重写被跟踪的 package-lock.json 使工作树变脏,go build 遂把 vcs.modified=true 记入 sidecar 二进制;改用 `npm ci`(严格按 lock 安装)后工作树保持干净,溯源链完整
+
 ## [0.1.1] - 2026-12-14
 
 商店上架安全审查(dbx-store)修复批次:
@@ -148,4 +158,3 @@
 > rc 验证构建：0.1.0-rc.27（2026-12-10）
 > rc 验证构建：0.1.0-rc.28（2026-12-10）
 > rc 验证构建：0.1.0-rc.29（2026-12-10）
-> rc 验证构建：0.1.0-rc.30（2026-12-10）
